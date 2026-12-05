@@ -127,6 +127,17 @@ class EventLog:
                 return event
         return None
 
+    def first_event_for_run(self, run_id: str) -> Optional[Event]:
+        """Earliest event recorded for ``run_id``, or None if unknown.
+
+        Useful when a caller needs the starting transition for a run
+        without scanning its full history themselves.
+        """
+        for event in self._events:
+            if event.run_id == run_id:
+                return event
+        return None
+
     def run_ids(self) -> list[str]:
         """Distinct run ids in the log, in first-seen order.
 
