@@ -122,6 +122,17 @@ class RunStore:
         ids = self.list_run_ids(status)
         return ids[-1] if ids else None
 
+    def oldest_run_id(self, status: Optional[str] = None) -> Optional[str]:
+        """Id of the earliest created run, or None when empty.
+
+        Optionally filtered by status. Pairs with
+        :meth:`latest_run_id` for callers that want the full span of
+        runs in the store, for example to show the oldest run still
+        waiting on cleanup.
+        """
+        ids = self.list_run_ids(status)
+        return ids[0] if ids else None
+
     def has_run(self, run_id: str) -> bool:
         """True when a run with this id exists in the store."""
         with self._lock:
@@ -144,6 +155,24 @@ class RunStore:
                 "SELECT status, COUNT(*) AS n FROM runs GROUP BY status"
             ).fetchall()
         return {r["status"]: r["n"] for r in rows}
+
+    def count_runs_with_status(self, status: str) -> int:
+        """Number of runs in one status (0 when none match).
+
+        The single-status form of :meth:`count_runs_by_status`: handy
+        for a dashboard badge that only cares about, say, failed runs
+        without building the whole grouped dict.
+        """
+        return self.count_runs_by_status().get(status, 0)
+
+    def has_run_with_status(self, status: str) -> bool:
+        """True when at least one run is in ``status``.
+
+        The boolean form of :meth:`count_runs_with_status`: handy for
+        a gate that only needs to know whether any failed runs exist
+        before deciding to page or retry, without caring how many.
+        """
+        return self.count_runs_with_status(status) > 0
 
     def delete_run(self, run_id: str) -> bool:
         """Delete a run and its events, checkpoint, and approvals.
@@ -402,6 +431,109 @@ class RunStore:
                 "SELECT COUNT(*) FROM approvals WHERE status = 'pending'"
             ).fetchone()[0]
 
+    def has_pending_approval(self, run_id: Optional[str] = None) -> bool:
+        """Whether any approval is still pending, optionally for one run.
+
+        The boolean form of :meth:`count_pending_approvals`: handy for
+        a dashboard badge or a gate check that only needs to know if a
+        person still has to act, without caring how many are waiting.
+        """
+        return self.count_pending_approvals(run_id) > 0
+
+    def has_resolved_approval(self, run_id: Optional[str] = None) -> bool:
+        """Whether any approval has been resolved, optionally for one run.
+
+        The boolean form of :meth:`count_resolved_approvals`: the
+        resolved counterpart to :meth:`has_pending_approval`, handy
+        when a dashboard only needs to know whether review has
+        finished for a run, without caring how many were resolved.
+        """
+        return self.count_resolved_approvals(run_id) > 0
+
+    def count_resolved_approvals(self, run_id: Optional[str] = None) -> int:
+        """How many approvals have been resolved, optionally for one run.
+
+        The resolved counterpart to :meth:`count_pending_approvals`:
+        together they give a dashboard the full picture of how much
+        human review a run needed and how much of it is done.
+        """
+        with self._lock:
+            if run_id:
+                return self._conn.execute(
+                    "SELECT COUNT(*) FROM approvals"
+                    " WHERE run_id = ? AND status = 'resolved'",
+                    (run_id,),
+                ).fetchone()[0]
+            return self._conn.execute(
+                "SELECT COUNT(*) FROM approvals WHERE status = 'resolved'"
+            ).fetchone()[0]
+
+    def count_approvals(self, run_id: Optional[str] = None) -> int:
+        """How many approvals exist in total, optionally for one run.
+
+        The sum of :meth:`count_pending_approvals` and
+        :meth:`count_resolved_approvals`: handy when a dashboard
+        needs the total review workload a run generated, without
+        splitting it by status first.
+        """
+        return (
+            self.count_pending_approvals(run_id)
+            + self.count_resolved_approvals(run_id)
+        )
+
+    def list_pending_approval_ids(self, run_id: Optional[str] = None) -> list[int]:
+        """Ids of approvals still pending, optionally for one run.
+
+        Lets a review queue link straight to each waiting approval
+        without loading the full approval rows (context and all) first.
+        Order follows :meth:`pending_approvals`: oldest first.
+        """
+        return [a["id"] for a in self.pending_approvals(run_id)]
+
+    def list_resolved_approval_ids(self, run_id: Optional[str] = None) -> list[int]:
+        """Ids of approvals already resolved, optionally for one run.
+
+        The resolved counterpart to :meth:`list_pending_approval_ids`:
+        lets an audit view link straight to each decided approval
+        without loading the full approval rows first. Oldest first.
+        """
+        with self._lock:
+            if run_id:
+                rows = self._conn.execute(
+                    "SELECT id FROM approvals"
+                    " WHERE run_id = ? AND status = 'resolved'"
+                    " ORDER BY id",
+                    (run_id,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT id FROM approvals WHERE status = 'resolved'"
+                    " ORDER BY id"
+                ).fetchall()
+        return [r["id"] for r in rows]
+
+    def list_approval_ids(self, run_id: Optional[str] = None) -> list[int]:
+        """Ids of all approvals, pending and resolved, optionally for one run.
+
+        The combined counterpart to :meth:`list_pending_approval_ids`
+        and :meth:`list_resolved_approval_ids`: lets a review history
+        link to every approval a run generated without loading the
+        full approval rows first. Oldest first.
+        """
+        with self._lock:
+            if run_id:
+                rows = self._conn.execute(
+                    "SELECT id FROM approvals"
+                    " WHERE run_id = ?"
+                    " ORDER BY id",
+                    (run_id,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT id FROM approvals ORDER BY id"
+                ).fetchall()
+        return [r["id"] for r in rows]
+
     def list_pending_run_ids(self) -> list[str]:
         """Sorted run ids that have at least one approval still pending.
 
@@ -415,6 +547,352 @@ class RunStore:
                 " WHERE status = 'pending' ORDER BY run_id"
             ).fetchall()
         return [r["run_id"] for r in rows]
+
+    def list_resolved_run_ids(self) -> list[str]:
+        """Sorted run ids that have at least one approval already resolved.
+
+        The resolved counterpart to :meth:`list_pending_run_ids`:
+        together they let a dashboard separate runs still waiting on a
+        person from runs whose review history is complete, without
+        loading every approval row first.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT DISTINCT run_id FROM approvals"
+                " WHERE status = 'resolved' ORDER BY run_id"
+            ).fetchall()
+        return [r["run_id"] for r in rows]
+
+    def list_approval_run_ids(self) -> list[str]:
+        """Sorted run ids that have at least one approval, pending or resolved.
+
+        The combined counterpart to :meth:`list_pending_run_ids` and
+        :meth:`list_resolved_run_ids`: lets a review overview show
+        every run that has ever needed a person, without loading the
+        approval rows themselves.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT DISTINCT run_id FROM approvals ORDER BY run_id"
+            ).fetchall()
+        return [r["run_id"] for r in rows]
+
+    def count_approval_runs(self) -> int:
+        """Count of distinct runs that have at least one approval.
+
+        The count form of :meth:`list_approval_run_ids`: a review
+        overview often needs just the headline number of runs that
+        have ever needed a person, without loading the ids.
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(DISTINCT run_id) AS n FROM approvals"
+            ).fetchone()
+        return int(row["n"])
+
+    def share_approval_runs(self) -> float:
+        """Share of all runs that have at least one approval (0.0 if none).
+
+        The share form of :meth:`count_approval_runs`: a raw count
+        does not show whether human review touches most runs or only
+        a rare few, and the share makes that comparable across stores
+        of different sizes. Returns 0.0 when there are no runs yet.
+        """
+        with self._lock:
+            total = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM runs"
+            ).fetchone()["n"]
+            if not total:
+                return 0.0
+            reviewed = self._conn.execute(
+                "SELECT COUNT(DISTINCT run_id) AS n FROM approvals"
+            ).fetchone()["n"]
+        return int(reviewed) / int(total)
+
+    def count_runs_without_approval(self) -> int:
+        """Count of runs that have never needed an approval.
+
+        The complement to :meth:`count_approval_runs`: together they
+        split the store into runs a person had to review and runs
+        that flowed through untouched, which is the number an
+        automation rate is built from.
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM runs WHERE id NOT IN"
+                " (SELECT DISTINCT run_id FROM approvals)"
+            ).fetchone()
+        return int(row["n"])
+
+    def share_runs_without_approval(self) -> float:
+        """Share of all runs that have never needed an approval (0.0 if none).
+
+        The share form of :meth:`count_runs_without_approval`: a raw
+        count does not show whether untouched runs are the norm or
+        the exception, and the share makes that comparable across
+        stores of different sizes. Returns 0.0 when there are no
+        runs yet.
+        """
+        with self._lock:
+            total = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM runs"
+            ).fetchone()["n"]
+            if not total:
+                return 0.0
+            untouched = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM runs WHERE id NOT IN"
+                " (SELECT DISTINCT run_id FROM approvals)"
+            ).fetchone()["n"]
+        return int(untouched) / int(total)
+
+    def count_runs_with_pending_approval(self) -> int:
+        """Count of distinct runs with at least one approval still pending.
+
+        The count form of :meth:`list_pending_run_ids`: a review
+        queue headline needs how many runs are waiting on a person
+        right now, without loading the ids themselves.
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(DISTINCT run_id) AS n FROM approvals"
+                " WHERE status = 'pending'"
+            ).fetchone()
+        return int(row["n"])
+
+    def share_runs_with_pending_approval(self) -> float:
+        """Share of all runs with at least one approval still pending.
+
+        The share form of :meth:`count_runs_with_pending_approval`:
+        a raw waiting count does not show whether the review queue
+        touches most runs or only a few, and the share makes that
+        comparable across stores of different sizes. Returns 0.0
+        when there are no runs yet.
+        """
+        with self._lock:
+            total = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM runs"
+            ).fetchone()["n"]
+            if not total:
+                return 0.0
+            waiting = self._conn.execute(
+                "SELECT COUNT(DISTINCT run_id) AS n FROM approvals"
+                " WHERE status = 'pending'"
+            ).fetchone()["n"]
+        return int(waiting) / int(total)
+
+    def count_runs_with_resolved_approval(self) -> int:
+        """Count of distinct runs with at least one approval already resolved.
+
+        The count form of :meth:`list_resolved_run_ids`: the resolved
+        counterpart to :meth:`count_runs_with_pending_approval`, for a
+        review queue headline that needs how many runs have had a
+        decision, without loading the ids themselves.
+        """
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(DISTINCT run_id) AS n FROM approvals"
+                " WHERE status = 'resolved'"
+            ).fetchone()
+        return int(row["n"])
+
+    def share_runs_with_resolved_approval(self) -> float:
+        """Share of all runs with at least one approval already resolved.
+
+        The share form of :meth:`count_runs_with_resolved_approval`:
+        a raw decided count does not show whether resolved review
+        touches most runs or only a few, and the share makes that
+        comparable across stores of different sizes. Returns 0.0
+        when there are no runs yet.
+        """
+        with self._lock:
+            total = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM runs"
+            ).fetchone()["n"]
+            if not total:
+                return 0.0
+            decided = self._conn.execute(
+                "SELECT COUNT(DISTINCT run_id) AS n FROM approvals"
+                " WHERE status = 'resolved'"
+            ).fetchone()["n"]
+        return int(decided) / int(total)
+
+    def share_runs_with_checkpoint(self) -> float:
+        """Share of all runs that currently have a checkpoint saved.
+
+        Checkpoints are what make a run resumable after a restart, so
+        this share shows how much of the store could actually pick up
+        where it left off. Returns 0.0 when there are no runs yet.
+        """
+        with self._lock:
+            total = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM runs"
+            ).fetchone()["n"]
+            if not total:
+                return 0.0
+            saved = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM checkpoints"
+            ).fetchone()["n"]
+        return int(saved) / int(total)
+
+    def count_runs_with_checkpoint(self) -> int:
+        """Number of runs that currently have a checkpoint saved.
+
+        The count form of :meth:`share_runs_with_checkpoint`: a share
+        shows the resumable fraction, while the raw count is what a
+        cleanup or migration job needs to size its work. Returns 0
+        when no run has been checkpointed yet.
+        """
+        with self._lock:
+            saved = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM checkpoints"
+            ).fetchone()["n"]
+        return int(saved)
+
+    def count_runs_without_checkpoint(self) -> int:
+        """Number of runs that have no checkpoint saved yet.
+
+        The complement of :meth:`count_runs_with_checkpoint`: these are
+        the runs that could not resume after a restart, which is the
+        list a backfill or cleanup job actually has to work through.
+        Returns 0 when every run is checkpointed or the store is empty.
+        """
+        with self._lock:
+            total = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM runs"
+            ).fetchone()["n"]
+            saved = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM checkpoints"
+            ).fetchone()["n"]
+        return int(total) - int(saved)
+
+    def share_runs_without_checkpoint(self) -> float:
+        """Share of all runs that have no checkpoint saved yet.
+
+        The share form of :meth:`count_runs_without_checkpoint`: these
+        are the runs that could not resume after a restart, and the
+        share shows how exposed the store is overall. Returns 0.0
+        when there are no runs yet.
+        """
+        with self._lock:
+            total = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM runs"
+            ).fetchone()["n"]
+            if not total:
+                return 0.0
+            saved = self._conn.execute(
+                "SELECT COUNT(*) AS n FROM checkpoints"
+            ).fetchone()["n"]
+        return (int(total) - int(saved)) / int(total)
+
+    def list_runs_without_checkpoint(self) -> list[str]:
+        """Run ids, in creation order, that have no checkpoint saved yet.
+
+        The list form of :meth:`count_runs_without_checkpoint`: a count
+        sizes the unresumable backlog, while the actual ids are what a
+        backfill or cleanup job needs to work through it.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id FROM runs WHERE id NOT IN"
+                " (SELECT run_id FROM checkpoints) ORDER BY created_at"
+            ).fetchall()
+        return [r["id"] for r in rows]
+
+    def list_runs_with_checkpoint(self) -> list[str]:
+        """Run ids, in creation order, that have a checkpoint saved.
+
+        The list form of :meth:`count_runs_with_checkpoint`: a count
+        sizes the resumable set, while the actual ids are what a
+        resume sweep or audit needs to work through it.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id FROM runs WHERE id IN"
+                " (SELECT run_id FROM checkpoints) ORDER BY created_at"
+            ).fetchall()
+        return [r["id"] for r in rows]
+
+    def list_runs_without_approval(self) -> list[str]:
+        """Run ids, in creation order, that have never needed an approval.
+
+        The list form of :meth:`count_runs_without_approval`: a count
+        sizes the untouched set, while the actual ids are what an
+        automation audit needs to sample the runs no person reviewed.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id FROM runs WHERE id NOT IN"
+                " (SELECT DISTINCT run_id FROM approvals) ORDER BY created_at"
+            ).fetchall()
+        return [r["id"] for r in rows]
+
+    def list_runs_with_approval(self) -> list[str]:
+        """Run ids, in creation order, that have needed an approval.
+
+        The complement of :meth:`list_runs_without_approval`: these are
+        the runs a person has actually reviewed, which is the set a
+        review-coverage audit needs to sample.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id FROM runs WHERE id IN"
+                " (SELECT DISTINCT run_id FROM approvals) ORDER BY created_at"
+            ).fetchall()
+        return [r["id"] for r in rows]
+
+    def list_runs_with_pending_approval(self) -> list[str]:
+        """Run ids, in creation order, with an approval still pending.
+
+        The list form of :meth:`count_runs_with_pending_approval`: a
+        count sizes the waiting backlog, while the actual ids are what
+        a reviewer sweep needs to clear it in order.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT DISTINCT run_id AS id FROM approvals"
+                " WHERE status = 'pending' ORDER BY run_id"
+            ).fetchall()
+        # Preserve run creation order rather than approval order.
+        order = {rid: i for i, rid in enumerate(self.list_run_ids())}
+        return sorted((r["id"] for r in rows), key=lambda rid: order.get(rid, 0))
+
+    def list_runs_with_resolved_approval(self) -> list[str]:
+        """Run ids, in creation order, with an approval already resolved.
+
+        The list form of :meth:`count_runs_with_resolved_approval`: a
+        count sizes the decided set, while the actual ids are what a
+        decision audit needs to sample the runs a person has ruled on.
+        """
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT DISTINCT run_id AS id FROM approvals"
+                " WHERE status = 'resolved' ORDER BY run_id"
+            ).fetchall()
+        # Preserve run creation order rather than approval order.
+        order = {rid: i for i, rid in enumerate(self.list_run_ids())}
+        return sorted((r["id"] for r in rows), key=lambda rid: order.get(rid, 0))
+
+    def list_runs_without_resolved_approval(self) -> list[str]:
+        """Run ids, in creation order, with no approval resolved yet.
+
+        The complement of :meth:`list_runs_with_resolved_approval`:
+        the decided set shows what an audit can sample, while the
+        undecided set is what still needs a reviewer to rule on it,
+        including runs that never had a gate opened at all.
+        """
+        decided = set(self.list_runs_with_resolved_approval())
+        return [rid for rid in self.list_run_ids() if rid not in decided]
+
+    def list_runs_without_pending_approval(self) -> list[str]:
+        """Run ids, in creation order, with no approval still pending.
+
+        The complement of :meth:`list_runs_with_pending_approval`:
+        the pending set is the reviewer backlog, while this set is
+        what can move forward without waiting on a gate, including
+        runs that never had a gate opened at all.
+        """
+        waiting = set(self.list_runs_with_pending_approval())
+        return [rid for rid in self.list_run_ids() if rid not in waiting]
 
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
