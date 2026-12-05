@@ -904,3 +904,19 @@ def test_list_runs_without_pending_approval_lists_unblocked_runs():
         assert store.list_runs_without_pending_approval() == ["r1", "r2", "r3"]
     finally:
         store.close()
+
+
+def test_list_runs_with_checkpoint_and_approval_lists_resumable_reviewed_runs():
+    store = RunStore()
+    try:
+        assert store.list_runs_with_checkpoint_and_approval() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        store.save_checkpoint("r1", 1, {"step": 1})
+        store.save_checkpoint("r2", 1, {"step": 1})
+        store.save_approval("r2", "gate", "Ship it?")
+        store.save_approval("r3", "gate", "Ship it?")
+        assert store.list_runs_with_checkpoint_and_approval() == ["r2"]
+    finally:
+        store.close()
