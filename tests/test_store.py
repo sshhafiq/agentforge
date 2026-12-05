@@ -346,3 +346,561 @@ def test_latest_run_id_reports_most_recent_run():
         assert store.latest_run_id(status="failed") is None
     finally:
         store.close()
+
+
+def test_oldest_run_id_reports_earliest_run():
+    store = RunStore()
+    try:
+        assert store.oldest_run_id() is None
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.update_run_status("r2", "completed")
+        assert store.oldest_run_id() == "r1"
+        assert store.oldest_run_id(status="completed") == "r2"
+        assert store.oldest_run_id(status="failed") is None
+    finally:
+        store.close()
+
+
+def test_count_resolved_approvals_tracks_decisions():
+    store = RunStore()
+    try:
+        assert store.count_resolved_approvals() == 0
+        store.create_run("r1", "first")
+        a1 = store.save_approval("r1", "step", "Ship it?")
+        store.save_approval("r1", "step2", "Deploy?")
+        assert store.count_resolved_approvals() == 0
+        assert store.count_resolved_approvals("r1") == 0
+        store.resolve_approval(a1, "approved")
+        assert store.count_resolved_approvals() == 1
+        assert store.count_resolved_approvals("r1") == 1
+        assert store.count_resolved_approvals("other") == 0
+    finally:
+        store.close()
+
+
+def test_count_runs_with_status_counts_one_status():
+    store = RunStore()
+    try:
+        assert store.count_runs_with_status("running") == 0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.update_run_status("r2", "completed")
+        assert store.count_runs_with_status("completed") == 1
+        assert store.count_runs_with_status("running") == 1
+        assert store.count_runs_with_status("failed") == 0
+    finally:
+        store.close()
+
+def test_list_resolved_run_ids_returns_sorted_distinct_runs():
+    store = RunStore()
+    try:
+        assert store.list_resolved_run_ids() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        a2 = store.save_approval("r2", "step_a", "ok?")
+        store.save_approval("r1", "step_b", "ok?")
+        a2b = store.save_approval("r2", "step_c", "ok?")
+        assert store.list_resolved_run_ids() == []
+        store.resolve_approval(a2, "approved")
+        store.resolve_approval(a2b, "rejected")
+        assert store.list_resolved_run_ids() == ["r2"]
+    finally:
+        store.close()
+
+
+def test_has_run_with_status_reflects_any_match():
+    store = RunStore()
+    try:
+        assert store.has_run_with_status("running") is False
+        store.create_run("r1", "first")
+        assert store.has_run_with_status("running") is True
+        assert store.has_run_with_status("failed") is False
+        store.update_run_status("r1", "failed")
+        assert store.has_run_with_status("failed") is True
+        assert store.has_run_with_status("running") is False
+    finally:
+        store.close()
+
+
+def test_has_pending_approval_reflects_waiting_review():
+    store = RunStore()
+    try:
+        assert store.has_pending_approval() is False
+        store.create_run("r1", "first")
+        approval_id = store.save_approval("r1", "step", "Ship it?")
+        assert store.has_pending_approval() is True
+        assert store.has_pending_approval("r1") is True
+        assert store.has_pending_approval("other") is False
+        store.resolve_approval(approval_id, "approved")
+        assert store.has_pending_approval() is False
+        assert store.has_pending_approval("r1") is False
+    finally:
+        store.close()
+
+
+def test_has_resolved_approval_reflects_finished_review():
+    store = RunStore()
+    try:
+        assert store.has_resolved_approval() is False
+        store.create_run("r1", "first")
+        approval_id = store.save_approval("r1", "step", "Ship it?")
+        assert store.has_resolved_approval() is False
+        assert store.has_resolved_approval("r1") is False
+        store.resolve_approval(approval_id, "approved")
+        assert store.has_resolved_approval() is True
+        assert store.has_resolved_approval("r1") is True
+        assert store.has_resolved_approval("other") is False
+    finally:
+        store.close()
+
+
+def test_list_pending_approval_ids_tracks_waiting_review():
+    store = RunStore()
+    try:
+        assert store.list_pending_approval_ids() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        first = store.save_approval("r1", "step", "Ship it?")
+        second = store.save_approval("r2", "step", "Ship it?")
+        assert store.list_pending_approval_ids() == [first, second]
+        assert store.list_pending_approval_ids("r2") == [second]
+        store.resolve_approval(first, "approved")
+        assert store.list_pending_approval_ids() == [second]
+    finally:
+        store.close()
+
+
+def test_list_resolved_approval_ids_tracks_finished_review():
+    store = RunStore()
+    try:
+        assert store.list_resolved_approval_ids() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        first = store.save_approval("r1", "step", "Ship it?")
+        second = store.save_approval("r2", "step", "Ship it?")
+        assert store.list_resolved_approval_ids() == []
+        store.resolve_approval(second, "rejected")
+        assert store.list_resolved_approval_ids() == [second]
+        assert store.list_resolved_approval_ids("r1") == []
+        store.resolve_approval(first, "approved")
+        assert store.list_resolved_approval_ids() == [first, second]
+        assert store.list_resolved_approval_ids("r2") == [second]
+    finally:
+        store.close()
+
+def test_count_approvals_totals_pending_and_resolved():
+    store = RunStore()
+    try:
+        assert store.count_approvals() == 0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        first = store.save_approval("r1", "step", "Ship it?")
+        store.save_approval("r2", "step", "Ship it?")
+        assert store.count_approvals() == 2
+        assert store.count_approvals("r1") == 1
+        assert store.count_approvals("other") == 0
+        store.resolve_approval(first, "approved")
+        assert store.count_approvals() == 2
+        assert store.count_approvals("r1") == 1
+    finally:
+        store.close()
+
+def test_list_approval_ids_covers_pending_and_resolved():
+    store = RunStore()
+    try:
+        assert store.list_approval_ids() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        first = store.save_approval("r1", "step", "Ship it?")
+        second = store.save_approval("r2", "step", "Ship it?")
+        assert store.list_approval_ids() == [first, second]
+        assert store.list_approval_ids("r1") == [first]
+        assert store.list_approval_ids("other") == []
+        store.resolve_approval(first, "approved")
+        assert store.list_approval_ids() == [first, second]
+        assert store.list_approval_ids("r2") == [second]
+    finally:
+        store.close()
+
+
+def test_list_approval_run_ids_covers_pending_and_resolved():
+    store = RunStore()
+    try:
+        assert store.list_approval_run_ids() == []
+        store.create_run("r2", "second")
+        store.create_run("r1", "first")
+        store.create_run("r3", "third")
+        first = store.save_approval("r2", "step", "Ship it?")
+        store.save_approval("r1", "step", "Ship it?")
+        assert store.list_approval_run_ids() == ["r1", "r2"]
+        store.resolve_approval(first, "approved")
+        assert store.list_approval_run_ids() == ["r1", "r2"]
+    finally:
+        store.close()
+
+
+def test_count_approval_runs_counts_distinct_runs():
+    store = RunStore()
+    try:
+        assert store.count_approval_runs() == 0
+        store.create_run("r2", "second")
+        store.create_run("r1", "first")
+        first = store.save_approval("r2", "step", "Ship it?")
+        store.save_approval("r2", "step", "Ship it too?")
+        store.save_approval("r1", "step", "Ship it?")
+        assert store.count_approval_runs() == 2
+        store.resolve_approval(first, "approved")
+        assert store.count_approval_runs() == 2
+    finally:
+        store.close()
+
+
+def test_share_approval_runs_measures_reviewed_fraction():
+    store = RunStore()
+    try:
+        assert store.share_approval_runs() == 0.0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        store.create_run("r4", "fourth")
+        store.save_approval("r2", "step", "Ship it?")
+        assert store.share_approval_runs() == 0.25
+        store.save_approval("r2", "step", "Ship it too?")
+        assert store.share_approval_runs() == 0.25
+        store.save_approval("r1", "step", "Ship it?")
+        assert store.share_approval_runs() == 0.5
+    finally:
+        store.close()
+
+
+def test_count_runs_without_approval_counts_untouched_runs():
+    store = RunStore()
+    try:
+        assert store.count_runs_without_approval() == 0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        assert store.count_runs_without_approval() == 3
+        store.save_approval("r2", "step", "Ship it?")
+        assert store.count_runs_without_approval() == 2
+        store.save_approval("r2", "step", "Ship it too?")
+        assert store.count_runs_without_approval() == 2
+    finally:
+        store.close()
+
+
+def test_share_runs_without_approval_measures_untouched_fraction():
+    store = RunStore()
+    try:
+        assert store.share_runs_without_approval() == 0.0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        store.create_run("r4", "fourth")
+        assert store.share_runs_without_approval() == 1.0
+        store.save_approval("r2", "step", "Ship it?")
+        assert store.share_runs_without_approval() == 0.75
+        store.save_approval("r2", "step", "Ship it too?")
+        assert store.share_runs_without_approval() == 0.75
+        store.save_approval("r1", "step", "Ship it?")
+        assert store.share_runs_without_approval() == 0.5
+    finally:
+        store.close()
+
+
+def test_count_runs_with_pending_approval_counts_waiting_runs():
+    store = RunStore()
+    try:
+        assert store.count_runs_with_pending_approval() == 0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        assert store.count_runs_with_pending_approval() == 0
+        first = store.save_approval("r2", "step", "Ship it?")
+        assert store.count_runs_with_pending_approval() == 1
+        store.save_approval("r2", "step", "Ship it too?")
+        assert store.count_runs_with_pending_approval() == 1
+        store.save_approval("r1", "step", "Ship it?")
+        assert store.count_runs_with_pending_approval() == 2
+        store.resolve_approval(first, "approved")
+        assert store.count_runs_with_pending_approval() == 2
+    finally:
+        store.close()
+
+
+def test_share_runs_with_pending_approval_measures_waiting_fraction():
+    store = RunStore()
+    try:
+        assert store.share_runs_with_pending_approval() == 0.0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        store.create_run("r4", "fourth")
+        assert store.share_runs_with_pending_approval() == 0.0
+        first = store.save_approval("r2", "step", "Ship it?")
+        assert store.share_runs_with_pending_approval() == 0.25
+        store.save_approval("r2", "step", "Ship it too?")
+        assert store.share_runs_with_pending_approval() == 0.25
+        store.save_approval("r1", "step", "Ship it?")
+        assert store.share_runs_with_pending_approval() == 0.5
+        store.resolve_approval(first, "approved")
+        assert store.share_runs_with_pending_approval() == 0.5
+    finally:
+        store.close()
+
+def test_count_runs_with_resolved_approval_counts_decided_runs():
+    store = RunStore()
+    try:
+        assert store.count_runs_with_resolved_approval() == 0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        first = store.save_approval("r2", "step", "Ship it?")
+        assert store.count_runs_with_resolved_approval() == 0
+        store.resolve_approval(first, "approved")
+        assert store.count_runs_with_resolved_approval() == 1
+        second = store.save_approval("r2", "step", "Ship it too?")
+        store.resolve_approval(second, "approved")
+        assert store.count_runs_with_resolved_approval() == 1
+        third = store.save_approval("r1", "step", "Ship it?")
+        store.resolve_approval(third, "rejected")
+        assert store.count_runs_with_resolved_approval() == 2
+    finally:
+        store.close()
+
+def test_share_runs_with_resolved_approval_measures_decided_fraction():
+    store = RunStore()
+    try:
+        assert store.share_runs_with_resolved_approval() == 0.0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        store.create_run("r4", "fourth")
+        assert store.share_runs_with_resolved_approval() == 0.0
+        first = store.save_approval("r2", "step", "Ship it?")
+        assert store.share_runs_with_resolved_approval() == 0.0
+        store.resolve_approval(first, "approved")
+        assert store.share_runs_with_resolved_approval() == 0.25
+        second = store.save_approval("r2", "step", "Ship it too?")
+        store.resolve_approval(second, "approved")
+        assert store.share_runs_with_resolved_approval() == 0.25
+        third = store.save_approval("r1", "step", "Ship it?")
+        store.resolve_approval(third, "rejected")
+        assert store.share_runs_with_resolved_approval() == 0.5
+    finally:
+        store.close()
+
+
+def test_share_runs_with_checkpoint_measures_resumable_fraction():
+    store = RunStore()
+    try:
+        assert store.share_runs_with_checkpoint() == 0.0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        store.create_run("r4", "fourth")
+        assert store.share_runs_with_checkpoint() == 0.0
+        store.save_checkpoint("r2", 3, {"step": 3})
+        assert store.share_runs_with_checkpoint() == 0.25
+        store.save_checkpoint("r2", 4, {"step": 4})
+        assert store.share_runs_with_checkpoint() == 0.25
+        store.save_checkpoint("r1", 1, {"step": 1})
+        assert store.share_runs_with_checkpoint() == 0.5
+        store.delete_checkpoint("r1")
+        assert store.share_runs_with_checkpoint() == 0.25
+    finally:
+        store.close()
+
+
+def test_count_runs_with_checkpoint_counts_resumable_runs():
+    store = RunStore()
+    try:
+        assert store.count_runs_with_checkpoint() == 0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        assert store.count_runs_with_checkpoint() == 0
+        store.save_checkpoint("r2", 3, {"step": 3})
+        assert store.count_runs_with_checkpoint() == 1
+        store.save_checkpoint("r2", 4, {"step": 4})
+        assert store.count_runs_with_checkpoint() == 1
+        store.save_checkpoint("r1", 1, {"step": 1})
+        assert store.count_runs_with_checkpoint() == 2
+        store.delete_checkpoint("r1")
+        assert store.count_runs_with_checkpoint() == 1
+    finally:
+        store.close()
+
+
+def test_count_runs_without_checkpoint_counts_unresumable_runs():
+    store = RunStore()
+    try:
+        assert store.count_runs_without_checkpoint() == 0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        assert store.count_runs_without_checkpoint() == 2
+        store.save_checkpoint("r2", 3, {"step": 3})
+        assert store.count_runs_without_checkpoint() == 1
+        store.save_checkpoint("r1", 1, {"step": 1})
+        assert store.count_runs_without_checkpoint() == 0
+        store.delete_checkpoint("r1")
+        assert store.count_runs_without_checkpoint() == 1
+    finally:
+        store.close()
+
+
+def test_share_runs_without_checkpoint_measures_unresumable_fraction():
+    store = RunStore()
+    try:
+        assert store.share_runs_without_checkpoint() == 0.0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        store.create_run("r4", "fourth")
+        assert store.share_runs_without_checkpoint() == 1.0
+        store.save_checkpoint("r2", 3, {"step": 3})
+        assert store.share_runs_without_checkpoint() == 0.75
+        store.save_checkpoint("r1", 1, {"step": 1})
+        assert store.share_runs_without_checkpoint() == 0.5
+        store.delete_checkpoint("r1")
+        assert store.share_runs_without_checkpoint() == 0.75
+    finally:
+        store.close()
+
+
+def test_list_runs_without_checkpoint_lists_unresumable_runs():
+    store = RunStore()
+    try:
+        assert store.list_runs_without_checkpoint() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        assert store.list_runs_without_checkpoint() == ["r1", "r2", "r3"]
+        store.save_checkpoint("r2", 3, {"step": 3})
+        assert store.list_runs_without_checkpoint() == ["r1", "r3"]
+        store.save_checkpoint("r1", 1, {"step": 1})
+        assert store.list_runs_without_checkpoint() == ["r3"]
+        store.delete_checkpoint("r2")
+        assert store.list_runs_without_checkpoint() == ["r2", "r3"]
+    finally:
+        store.close()
+
+
+def test_list_runs_with_checkpoint_lists_resumable_runs():
+    store = RunStore()
+    try:
+        assert store.list_runs_with_checkpoint() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        assert store.list_runs_with_checkpoint() == []
+        store.save_checkpoint("r2", 3, {"step": 3})
+        assert store.list_runs_with_checkpoint() == ["r2"]
+        store.save_checkpoint("r1", 1, {"step": 1})
+        assert store.list_runs_with_checkpoint() == ["r1", "r2"]
+        store.delete_checkpoint("r2")
+        assert store.list_runs_with_checkpoint() == ["r1"]
+    finally:
+        store.close()
+
+
+
+def test_list_runs_without_approval_lists_untouched_runs():
+    store = RunStore()
+    try:
+        assert store.list_runs_without_approval() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        assert store.list_runs_without_approval() == ["r1", "r2", "r3"]
+        store.save_approval("r2", "gate", "Ship it?")
+        assert store.list_runs_without_approval() == ["r1", "r3"]
+        store.save_approval("r1", "gate", "Ship it?")
+        assert store.list_runs_without_approval() == ["r3"]
+    finally:
+        store.close()
+
+
+def test_list_runs_with_approval_lists_reviewed_runs():
+    store = RunStore()
+    try:
+        assert store.list_runs_with_approval() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        assert store.list_runs_with_approval() == []
+        store.save_approval("r2", "gate", "Ship it?")
+        assert store.list_runs_with_approval() == ["r2"]
+        store.save_approval("r1", "gate", "Ship it?")
+        assert store.list_runs_with_approval() == ["r1", "r2"]
+    finally:
+        store.close()
+
+
+def test_list_runs_with_pending_approval_lists_waiting_runs():
+    store = RunStore()
+    try:
+        assert store.list_runs_with_pending_approval() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        assert store.list_runs_with_pending_approval() == []
+        aid = store.save_approval("r2", "gate", "Ship it?")
+        assert store.list_runs_with_pending_approval() == ["r2"]
+        store.save_approval("r1", "gate", "Ship it?")
+        assert store.list_runs_with_pending_approval() == ["r1", "r2"]
+        store.resolve_approval(aid, "approved")
+        assert store.list_runs_with_pending_approval() == ["r1"]
+    finally:
+        store.close()
+
+
+def test_list_runs_with_resolved_approval_lists_decided_runs():
+    store = RunStore()
+    try:
+        assert store.list_runs_with_resolved_approval() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        assert store.list_runs_with_resolved_approval() == []
+        aid = store.save_approval("r2", "gate", "Ship it?")
+        assert store.list_runs_with_resolved_approval() == []
+        store.resolve_approval(aid, "approved")
+        assert store.list_runs_with_resolved_approval() == ["r2"]
+        aid1 = store.save_approval("r1", "gate", "Ship it?")
+        store.resolve_approval(aid1, "rejected")
+        assert store.list_runs_with_resolved_approval() == ["r1", "r2"]
+    finally:
+        store.close()
+
+
+def test_list_runs_without_resolved_approval_lists_undecided_runs():
+    store = RunStore()
+    try:
+        assert store.list_runs_without_resolved_approval() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        assert store.list_runs_without_resolved_approval() == ["r1", "r2", "r3"]
+        aid = store.save_approval("r2", "gate", "Ship it?")
+        assert store.list_runs_without_resolved_approval() == ["r1", "r2", "r3"]
+        store.resolve_approval(aid, "approved")
+        assert store.list_runs_without_resolved_approval() == ["r1", "r3"]
+    finally:
+        store.close()
+
+
+def test_list_runs_without_pending_approval_lists_unblocked_runs():
+    store = RunStore()
+    try:
+        assert store.list_runs_without_pending_approval() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        assert store.list_runs_without_pending_approval() == ["r1", "r2", "r3"]
+        aid = store.save_approval("r2", "gate", "Ship it?")
+        assert store.list_runs_without_pending_approval() == ["r1", "r3"]
+        store.resolve_approval(aid, "approved")
+        assert store.list_runs_without_pending_approval() == ["r1", "r2", "r3"]
+    finally:
+        store.close()
