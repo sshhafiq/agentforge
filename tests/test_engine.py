@@ -228,3 +228,13 @@ def test_last_event_for_run_returns_latest_and_none_for_unknown():
     latest = log.append("run-1", EventType.WORKFLOW_COMPLETED)
     assert log.last_event_for_run("run-1") is latest
     assert log.last_event_for_run("run-2").type == EventType.WORKFLOW_STARTED
+
+
+def test_first_event_for_run_returns_earliest_and_none_for_unknown():
+    log = EventLog()
+    assert log.first_event_for_run("missing") is None
+    first = log.append("run-1", EventType.WORKFLOW_STARTED)
+    log.append("run-2", EventType.WORKFLOW_STARTED)
+    log.append("run-1", EventType.WORKFLOW_COMPLETED)
+    assert log.first_event_for_run("run-1") is first
+    assert log.first_event_for_run("run-2").type == EventType.WORKFLOW_STARTED
