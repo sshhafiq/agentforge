@@ -894,6 +894,17 @@ class RunStore:
         waiting = set(self.list_runs_with_pending_approval())
         return [rid for rid in self.list_run_ids() if rid not in waiting]
 
+    def list_runs_with_checkpoint_and_approval(self) -> list[str]:
+        """Run ids, in creation order, that are resumable and reviewed.
+
+        The intersection of :meth:`list_runs_with_checkpoint` and
+        :meth:`list_runs_with_approval`: these runs can be resumed
+        from a saved state and have already been through a human
+        gate, which is the set a post-incident audit samples first.
+        """
+        reviewed = set(self.list_runs_with_approval())
+        return [rid for rid in self.list_runs_with_checkpoint() if rid in reviewed]
+
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
             self._conn.execute(
