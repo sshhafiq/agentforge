@@ -936,3 +936,18 @@ def test_list_runs_with_checkpoint_without_approval_lists_unreviewed_resumable_r
     finally:
         store.close()
 
+
+def test_list_runs_with_approval_without_checkpoint_lists_reviewed_unresumable_runs():
+    store = RunStore()
+    try:
+        assert store.list_runs_with_approval_without_checkpoint() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        store.save_checkpoint("r1", 1, {"step": 1})
+        store.save_checkpoint("r2", 1, {"step": 1})
+        store.save_approval("r2", "gate", "Ship it?")
+        store.save_approval("r3", "gate", "Ship it?")
+        assert store.list_runs_with_approval_without_checkpoint() == ["r3"]
+    finally:
+        store.close()
