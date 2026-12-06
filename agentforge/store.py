@@ -916,6 +916,18 @@ class RunStore:
         reviewed = set(self.list_runs_with_approval())
         return [rid for rid in self.list_runs_with_checkpoint() if rid not in reviewed]
 
+    def list_runs_with_approval_without_checkpoint(self) -> list[str]:
+        """Run ids, in creation order, reviewed but not resumable.
+
+        The complement of :meth:`list_runs_with_checkpoint_and_approval`
+        within the reviewed set: these runs have been through a human
+        gate but have no saved state to resume from, which is the set
+        a follow-up sweep checks when a reviewed run needs rerunning
+        from scratch instead of resuming.
+        """
+        checkpointed = set(self.list_runs_with_checkpoint())
+        return [rid for rid in self.list_runs_with_approval() if rid not in checkpointed]
+
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
             self._conn.execute(
