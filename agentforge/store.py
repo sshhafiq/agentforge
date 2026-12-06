@@ -928,6 +928,27 @@ class RunStore:
         checkpointed = set(self.list_runs_with_checkpoint())
         return [rid for rid in self.list_runs_with_approval() if rid not in checkpointed]
 
+    def list_runs_without_checkpoint_or_approval(self) -> list[str]:
+        """Run ids, in creation order, with neither a checkpoint nor a gate.
+
+        The complement of the union of :meth:`list_runs_with_checkpoint`
+        and :meth:`list_runs_with_approval`: these runs have no saved
+        state to resume from and have never been through a human gate,
+        which is the set a cleanup sweep checks first when deciding
+        whether an untouched run is safe to discard or needs rerunning.
+        """
+        touched = set(self.list_runs_with_checkpoint()) | set(self.list_runs_with_approval())
+        return [rid for rid in self.list_run_ids() if rid not in touched]
+
+    def count_runs_without_checkpoint_or_approval(self) -> int:
+        """How many runs have neither a checkpoint nor a gate.
+
+        The count form of :meth:`list_runs_without_checkpoint_or_approval`:
+        a cleanup sweep that only needs the size of the untouched set
+        can check this instead of materialising the full id list.
+        """
+        return len(self.list_runs_without_checkpoint_or_approval())
+
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
             self._conn.execute(
