@@ -951,3 +951,35 @@ def test_list_runs_with_approval_without_checkpoint_lists_reviewed_unresumable_r
         assert store.list_runs_with_approval_without_checkpoint() == ["r3"]
     finally:
         store.close()
+
+
+def test_list_runs_without_checkpoint_or_approval_lists_untouched_runs():
+    store = RunStore()
+    try:
+        assert store.list_runs_without_checkpoint_or_approval() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        store.create_run("r4", "fourth")
+        store.save_checkpoint("r1", 1, {"step": 1})
+        store.save_checkpoint("r2", 1, {"step": 1})
+        store.save_approval("r2", "gate", "Ship it?")
+        store.save_approval("r3", "gate", "Ship it?")
+        assert store.list_runs_without_checkpoint_or_approval() == ["r4"]
+    finally:
+        store.close()
+
+
+def test_count_runs_without_checkpoint_or_approval_counts_untouched_runs():
+    store = RunStore()
+    try:
+        assert store.count_runs_without_checkpoint_or_approval() == 0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        store.create_run("r4", "fourth")
+        store.save_checkpoint("r1", 1, {"step": 1})
+        store.save_approval("r3", "gate", "Ship it?")
+        assert store.count_runs_without_checkpoint_or_approval() == 2
+    finally:
+        store.close()
