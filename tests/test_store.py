@@ -1057,3 +1057,31 @@ def test_share_runs_with_checkpoint_and_approval_shows_fully_instrumented_fracti
         assert store.share_runs_with_checkpoint_and_approval() == 0.5
     finally:
         store.close()
+
+
+def test_share_runs_with_checkpoint_without_approval_shows_resumable_ungated_fraction():
+    store = RunStore()
+    try:
+        assert store.share_runs_with_checkpoint_without_approval() == 0.0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.save_checkpoint("r1", 1, {"step": 1})
+        store.save_checkpoint("r2", 1, {"step": 1})
+        store.save_approval("r2", "gate", "Ship it?")
+        assert store.share_runs_with_checkpoint_without_approval() == 0.5
+    finally:
+        store.close()
+
+
+def test_share_runs_with_approval_without_checkpoint_shows_gated_unresumable_fraction():
+    store = RunStore()
+    try:
+        assert store.share_runs_with_approval_without_checkpoint() == 0.0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.save_approval("r1", "gate", "Ship it?")
+        store.save_checkpoint("r2", 1, {"step": 1})
+        store.save_approval("r2", "gate", "Ship it?")
+        assert store.share_runs_with_approval_without_checkpoint() == 0.5
+    finally:
+        store.close()
