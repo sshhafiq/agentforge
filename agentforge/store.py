@@ -949,6 +949,16 @@ class RunStore:
         """
         return len(self.list_runs_without_checkpoint_or_approval())
 
+    def count_runs_with_checkpoint_and_approval(self) -> int:
+        """How many runs have both a checkpoint and a gate.
+
+        The count form of :meth:`list_runs_with_checkpoint_and_approval`:
+        a readiness check that only needs the size of the fully
+        instrumented set can use this instead of materialising the
+        full id list.
+        """
+        return len(self.list_runs_with_checkpoint_and_approval())
+
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
             self._conn.execute(
