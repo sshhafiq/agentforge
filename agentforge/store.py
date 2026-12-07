@@ -979,6 +979,35 @@ class RunStore:
         """
         return len(self.list_runs_with_checkpoint_without_approval())
 
+    def share_runs_without_checkpoint_or_approval(self) -> float:
+        """Share of all runs with neither a checkpoint nor a gate.
+
+        The share form of
+        :meth:`count_runs_without_checkpoint_or_approval`: a raw
+        untouched count does not show whether untouched runs are the
+        norm or the exception, and the share makes that comparable
+        across stores of different sizes. Returns 0.0 when there are
+        no runs yet.
+        """
+        total = self.count_runs()
+        if not total:
+            return 0.0
+        return self.count_runs_without_checkpoint_or_approval() / total
+
+    def share_runs_with_checkpoint_and_approval(self) -> float:
+        """Share of all runs with both a checkpoint and a gate.
+
+        The share form of
+        :meth:`count_runs_with_checkpoint_and_approval`: a raw count
+        does not show whether fully instrumented runs are common or
+        rare, and the share makes that comparable across stores of
+        different sizes. Returns 0.0 when there are no runs yet.
+        """
+        total = self.count_runs()
+        if not total:
+            return 0.0
+        return self.count_runs_with_checkpoint_and_approval() / total
+
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
             self._conn.execute(
