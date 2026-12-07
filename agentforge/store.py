@@ -969,6 +969,16 @@ class RunStore:
         """
         return len(self.list_runs_with_approval_without_checkpoint())
 
+    def count_runs_with_checkpoint_without_approval(self) -> int:
+        """How many runs have a checkpoint but no gate yet.
+
+        The count form of
+        :meth:`list_runs_with_checkpoint_without_approval`: a resume
+        sweep that only needs the size of the resumable-but-unreviewed
+        set can use this instead of materialising the full id list.
+        """
+        return len(self.list_runs_with_checkpoint_without_approval())
+
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
             self._conn.execute(
