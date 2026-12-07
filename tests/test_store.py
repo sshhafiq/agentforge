@@ -1013,3 +1013,18 @@ def test_count_runs_with_approval_without_checkpoint_counts_gated_unrecorded_run
         assert store.count_runs_with_approval_without_checkpoint() == 1
     finally:
         store.close()
+
+
+def test_count_runs_with_checkpoint_without_approval_counts_resumable_unreviewed_runs():
+    store = RunStore()
+    try:
+        assert store.count_runs_with_checkpoint_without_approval() == 0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        store.save_checkpoint("r1", 1, {"step": 1})
+        store.save_checkpoint("r2", 1, {"step": 1})
+        store.save_approval("r2", "gate", "Ship it?")
+        assert store.count_runs_with_checkpoint_without_approval() == 1
+    finally:
+        store.close()
