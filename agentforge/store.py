@@ -1008,6 +1008,35 @@ class RunStore:
             return 0.0
         return self.count_runs_with_checkpoint_and_approval() / total
 
+    def share_runs_with_checkpoint_without_approval(self) -> float:
+        """Share of all runs resumable but never gated.
+
+        The share form of
+        :meth:`count_runs_with_checkpoint_without_approval`: the count
+        alone does not show whether checkpointed-but-ungated runs are a
+        small residue or most of the store, and the share makes that
+        comparable across stores of different sizes. Returns 0.0 when
+        there are no runs yet.
+        """
+        total = self.count_runs()
+        if not total:
+            return 0.0
+        return self.count_runs_with_checkpoint_without_approval() / total
+
+    def share_runs_with_approval_without_checkpoint(self) -> float:
+        """Share of all runs gated but with no checkpoint saved.
+
+        The share form of
+        :meth:`count_runs_with_approval_without_checkpoint`: a gated run
+        that cannot resume is a distinct risk from a fully instrumented
+        one, and the share shows how much of the store sits in that
+        state. Returns 0.0 when there are no runs yet.
+        """
+        total = self.count_runs()
+        if not total:
+            return 0.0
+        return self.count_runs_with_approval_without_checkpoint() / total
+
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
             self._conn.execute(
