@@ -1037,6 +1037,40 @@ class RunStore:
             return 0.0
         return self.count_runs_with_approval_without_checkpoint() / total
 
+    def list_runs_with_checkpoint_or_approval(self) -> list[str]:
+        """Run ids, in creation order, resumable or reviewed.
+
+        The union of :meth:`list_runs_with_checkpoint` and
+        :meth:`list_runs_with_approval`: these runs have at least one
+        of the two safeguards, which is the complement of the
+        untouched set a cleanup sweep looks at first.
+        """
+        touched = set(self.list_runs_with_checkpoint()) | set(self.list_runs_with_approval())
+        return [rid for rid in self.list_run_ids() if rid in touched]
+
+    def count_runs_with_checkpoint_or_approval(self) -> int:
+        """How many runs have a checkpoint, a gate, or both.
+
+        The count form of :meth:`list_runs_with_checkpoint_or_approval`:
+        a coverage check that only needs the size of the safeguarded
+        set can use this instead of materialising the full id list.
+        """
+        return len(self.list_runs_with_checkpoint_or_approval())
+
+    def share_runs_with_checkpoint_or_approval(self) -> float:
+        """Share of all runs with a checkpoint, a gate, or both.
+
+        The share form of
+        :meth:`count_runs_with_checkpoint_or_approval`: the share shows
+        whether safeguarded runs are the norm or the exception, and is
+        comparable across stores of different sizes. Returns 0.0 when
+        there are no runs yet.
+        """
+        total = self.count_runs()
+        if not total:
+            return 0.0
+        return self.count_runs_with_checkpoint_or_approval() / total
+
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
             self._conn.execute(
