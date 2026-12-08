@@ -1071,6 +1071,26 @@ class RunStore:
             return 0.0
         return self.count_runs_with_checkpoint_or_approval() / total
 
+    def has_run_with_checkpoint_or_approval(self) -> bool:
+        """Whether any run has a checkpoint, a gate, or both.
+
+        The boolean form of
+        :meth:`list_runs_with_checkpoint_or_approval`: a health check
+        that only needs to know the safeguarded set is non-empty can
+        use this instead of materialising the full id list.
+        """
+        return bool(self.list_runs_with_checkpoint_or_approval())
+
+    def has_run_without_checkpoint_or_approval(self) -> bool:
+        """Whether any run has neither a checkpoint nor a gate.
+
+        The boolean form of
+        :meth:`list_runs_without_checkpoint_or_approval`: the flag a
+        cleanup sweep raises when at least one run is still completely
+        untouched by either safeguard.
+        """
+        return bool(self.list_runs_without_checkpoint_or_approval())
+
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
             self._conn.execute(
