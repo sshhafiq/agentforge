@@ -1091,6 +1091,27 @@ class RunStore:
         """
         return bool(self.list_runs_without_checkpoint_or_approval())
 
+    def has_run_with_checkpoint_and_approval(self) -> bool:
+        """Whether any run has both a checkpoint and a gate.
+
+        The boolean form of
+        :meth:`list_runs_with_checkpoint_and_approval`: a readiness
+        check that only needs to know at least one run is fully
+        safeguarded can use this instead of materialising the full
+        id list.
+        """
+        return bool(self.list_runs_with_checkpoint_and_approval())
+
+    def has_run_with_approval_without_checkpoint(self) -> bool:
+        """Whether any run has a gate but no checkpoint yet.
+
+        The boolean form of
+        :meth:`list_runs_with_approval_without_checkpoint`: the flag
+        a resume sweep raises when a gated run still has no saved
+        state to restart from.
+        """
+        return bool(self.list_runs_with_approval_without_checkpoint())
+
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
             self._conn.execute(
