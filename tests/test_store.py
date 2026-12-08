@@ -1118,3 +1118,29 @@ def test_share_runs_with_checkpoint_or_approval_shows_safeguarded_fraction():
         assert store.share_runs_with_checkpoint_or_approval() == 0.5
     finally:
         store.close()
+
+
+def test_has_run_with_checkpoint_or_approval_flags_safeguarded_runs():
+    store = RunStore()
+    try:
+        assert store.has_run_with_checkpoint_or_approval() is False
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        assert store.has_run_with_checkpoint_or_approval() is False
+        store.save_checkpoint("r1", 1, {"step": 1})
+        assert store.has_run_with_checkpoint_or_approval() is True
+    finally:
+        store.close()
+
+
+def test_has_run_without_checkpoint_or_approval_flags_untouched_runs():
+    store = RunStore()
+    try:
+        assert store.has_run_without_checkpoint_or_approval() is False
+        store.create_run("r1", "first")
+        assert store.has_run_without_checkpoint_or_approval() is True
+        store.save_checkpoint("r1", 1, {"step": 1})
+        store.save_approval("r1", "gate", "Ship it?")
+        assert store.has_run_without_checkpoint_or_approval() is False
+    finally:
+        store.close()
