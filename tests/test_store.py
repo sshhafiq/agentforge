@@ -1144,3 +1144,29 @@ def test_has_run_without_checkpoint_or_approval_flags_untouched_runs():
         assert store.has_run_without_checkpoint_or_approval() is False
     finally:
         store.close()
+
+
+def test_has_run_with_checkpoint_and_approval_flags_fully_safeguarded_runs():
+    store = RunStore()
+    try:
+        assert store.has_run_with_checkpoint_and_approval() is False
+        store.create_run("r1", "first")
+        store.save_checkpoint("r1", 1, {"step": 1})
+        assert store.has_run_with_checkpoint_and_approval() is False
+        store.save_approval("r1", "gate", "Ship it?")
+        assert store.has_run_with_checkpoint_and_approval() is True
+    finally:
+        store.close()
+
+
+def test_has_run_with_approval_without_checkpoint_flags_gated_uncheckpointed_runs():
+    store = RunStore()
+    try:
+        assert store.has_run_with_approval_without_checkpoint() is False
+        store.create_run("r1", "first")
+        store.save_approval("r1", "gate", "Ship it?")
+        assert store.has_run_with_approval_without_checkpoint() is True
+        store.save_checkpoint("r1", 1, {"step": 1})
+        assert store.has_run_with_approval_without_checkpoint() is False
+    finally:
+        store.close()
