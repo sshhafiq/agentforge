@@ -1085,3 +1085,36 @@ def test_share_runs_with_approval_without_checkpoint_shows_gated_unresumable_fra
         assert store.share_runs_with_approval_without_checkpoint() == 0.5
     finally:
         store.close()
+
+
+def test_list_runs_with_checkpoint_or_approval_unions_safeguarded_runs():
+    store = RunStore()
+    try:
+        assert store.list_runs_with_checkpoint_or_approval() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        store.create_run("r4", "fourth")
+        store.save_checkpoint("r1", 1, {"step": 1})
+        store.save_approval("r3", "gate", "Ship it?")
+        store.save_checkpoint("r4", 1, {"step": 1})
+        store.save_approval("r4", "gate", "Ship it?")
+        assert store.list_runs_with_checkpoint_or_approval() == ["r1", "r3", "r4"]
+        assert store.count_runs_with_checkpoint_or_approval() == 3
+    finally:
+        store.close()
+
+
+def test_share_runs_with_checkpoint_or_approval_shows_safeguarded_fraction():
+    store = RunStore()
+    try:
+        assert store.share_runs_with_checkpoint_or_approval() == 0.0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        store.create_run("r4", "fourth")
+        store.save_checkpoint("r1", 1, {"step": 1})
+        store.save_approval("r3", "gate", "Ship it?")
+        assert store.share_runs_with_checkpoint_or_approval() == 0.5
+    finally:
+        store.close()
