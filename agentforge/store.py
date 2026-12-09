@@ -1112,6 +1112,16 @@ class RunStore:
         """
         return bool(self.list_runs_with_approval_without_checkpoint())
 
+    def has_run_with_checkpoint_without_approval(self) -> bool:
+        """Whether any run has a checkpoint but no gate yet.
+
+        The boolean form of
+        :meth:`list_runs_with_checkpoint_without_approval`: the flag a
+        review sweep raises when saved work is still waiting on a
+        human gate before it can be resumed safely.
+        """
+        return bool(self.list_runs_with_checkpoint_without_approval())
+
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
             self._conn.execute(
