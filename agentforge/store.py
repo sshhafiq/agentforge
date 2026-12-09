@@ -1140,6 +1140,24 @@ class RunStore:
         """
         return bool(self.list_runs_with_approval())
 
+    def has_run_without_checkpoint(self) -> bool:
+        """Whether any run still has no checkpoint saved.
+
+        The boolean form of :meth:`list_runs_without_checkpoint`:
+        a resume sweep that only needs to know unsaved work exists
+        can use this instead of materialising the full id list.
+        """
+        return bool(self.list_runs_without_checkpoint())
+
+    def has_run_without_approval(self) -> bool:
+        """Whether any run still has no human gate recorded.
+
+        The boolean form of :meth:`list_runs_without_approval`: a
+        review sweep that only needs to know ungated work exists
+        can use this instead of materialising the full id list.
+        """
+        return bool(self.list_runs_without_approval())
+
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
             self._conn.execute(
