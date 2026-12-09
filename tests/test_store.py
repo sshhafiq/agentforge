@@ -1183,3 +1183,27 @@ def test_has_run_with_checkpoint_without_approval_flags_checkpointed_ungated_run
         assert store.has_run_with_checkpoint_without_approval() is False
     finally:
         store.close()
+
+
+def test_has_run_with_checkpoint_flags_checkpointed_runs():
+    store = RunStore()
+    try:
+        assert store.has_run_with_checkpoint() is False
+        store.create_run("r1", "first")
+        assert store.has_run_with_checkpoint() is False
+        store.save_checkpoint("r1", 1, {"step": 1})
+        assert store.has_run_with_checkpoint() is True
+    finally:
+        store.close()
+
+
+def test_has_run_with_approval_flags_gated_runs():
+    store = RunStore()
+    try:
+        assert store.has_run_with_approval() is False
+        store.create_run("r1", "first")
+        assert store.has_run_with_approval() is False
+        store.save_approval("r1", "gate", "Ship it?")
+        assert store.has_run_with_approval() is True
+    finally:
+        store.close()
