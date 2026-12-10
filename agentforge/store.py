@@ -1176,6 +1176,25 @@ class RunStore:
         """
         return bool(self.list_runs_with_resolved_approval())
 
+    def has_run_without_pending_approval(self) -> bool:
+        """Whether any run has no gate still waiting on a decision.
+
+        The boolean form of :meth:`list_runs_without_pending_approval`:
+        a sweep that only needs to know settled or ungated work exists
+        can use this instead of materialising the full id list.
+        """
+        return bool(self.list_runs_without_pending_approval())
+
+    def has_run_without_resolved_approval(self) -> bool:
+        """Whether any run has no gate that has been decided.
+
+        The boolean form of
+        :meth:`list_runs_without_resolved_approval`: a sweep that only
+        needs to know undecided work exists can use this instead of
+        materialising the full id list.
+        """
+        return bool(self.list_runs_without_resolved_approval())
+
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
             self._conn.execute(
