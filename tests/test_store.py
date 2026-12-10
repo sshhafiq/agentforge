@@ -1231,3 +1231,30 @@ def test_has_run_without_approval_flags_ungated_runs():
         assert store.has_run_without_approval() is False
     finally:
         store.close()
+
+
+def test_has_run_with_pending_approval_flags_waiting_runs():
+    store = RunStore()
+    try:
+        assert store.has_run_with_pending_approval() is False
+        store.create_run("r1", "first")
+        assert store.has_run_with_pending_approval() is False
+        aid = store.save_approval("r1", "gate", "Ship it?")
+        assert store.has_run_with_pending_approval() is True
+        store.resolve_approval(aid, {"verdict": "approve"})
+        assert store.has_run_with_pending_approval() is False
+    finally:
+        store.close()
+
+
+def test_has_run_with_resolved_approval_flags_decided_runs():
+    store = RunStore()
+    try:
+        assert store.has_run_with_resolved_approval() is False
+        store.create_run("r1", "first")
+        aid = store.save_approval("r1", "gate", "Ship it?")
+        assert store.has_run_with_resolved_approval() is False
+        store.resolve_approval(aid, {"verdict": "approve"})
+        assert store.has_run_with_resolved_approval() is True
+    finally:
+        store.close()
