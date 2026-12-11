@@ -174,6 +174,19 @@ class RunStore:
         """
         return self.count_runs_with_status(status) > 0
 
+    def share_runs_with_status(self, status: str) -> float:
+        """Share of all runs currently in ``status``.
+
+        The share form of :meth:`count_runs_with_status`: handy for a
+        dashboard that wants, say, the fraction of runs that failed
+        without building the whole grouped dict first. Returns 0.0
+        when there are no runs yet.
+        """
+        total = self.count_runs()
+        if not total:
+            return 0.0
+        return self.count_runs_with_status(status) / total
+
     def delete_run(self, run_id: str) -> bool:
         """Delete a run and its events, checkpoint, and approvals.
 
@@ -1194,6 +1207,34 @@ class RunStore:
         materialising the full id list.
         """
         return bool(self.list_runs_without_resolved_approval())
+
+    def share_runs_without_pending_approval(self) -> float:
+        """Share of all runs with no gate still waiting on a decision.
+
+        The share form of :meth:`list_runs_without_pending_approval`:
+        the settled counterpart to
+        :meth:`share_runs_with_pending_approval`, showing how much of
+        the store is clear of the review queue. Returns 0.0 when
+        there are no runs yet.
+        """
+        total = self.count_runs()
+        if not total:
+            return 0.0
+        return len(self.list_runs_without_pending_approval()) / total
+
+    def share_runs_without_resolved_approval(self) -> float:
+        """Share of all runs with no gate that has been decided.
+
+        The share form of
+        :meth:`list_runs_without_resolved_approval`: the undecided
+        counterpart to :meth:`share_runs_with_resolved_approval`,
+        showing how much of the store has never had a review decision.
+        Returns 0.0 when there are no runs yet.
+        """
+        total = self.count_runs()
+        if not total:
+            return 0.0
+        return len(self.list_runs_without_resolved_approval()) / total
 
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
