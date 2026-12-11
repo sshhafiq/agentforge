@@ -1286,3 +1286,48 @@ def test_has_run_without_resolved_approval_flags_undecided_runs():
         assert store.has_run_without_resolved_approval() is False
     finally:
         store.close()
+
+
+def test_share_runs_without_pending_approval_tracks_settled_runs():
+    store = RunStore()
+    try:
+        assert store.share_runs_without_pending_approval() == 0.0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        assert store.share_runs_without_pending_approval() == 1.0
+        aid = store.save_approval("r1", "gate", "Ship it?")
+        assert store.share_runs_without_pending_approval() == 0.5
+        store.resolve_approval(aid, {"verdict": "approve"})
+        assert store.share_runs_without_pending_approval() == 1.0
+    finally:
+        store.close()
+
+
+def test_share_runs_without_resolved_approval_tracks_undecided_runs():
+    store = RunStore()
+    try:
+        assert store.share_runs_without_resolved_approval() == 0.0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        assert store.share_runs_without_resolved_approval() == 1.0
+        aid = store.save_approval("r1", "gate", "Ship it?")
+        assert store.share_runs_without_resolved_approval() == 1.0
+        store.resolve_approval(aid, {"verdict": "approve"})
+        assert store.share_runs_without_resolved_approval() == 0.5
+    finally:
+        store.close()
+
+
+def test_share_runs_with_status_tracks_one_status():
+    store = RunStore()
+    try:
+        assert store.share_runs_with_status("running") == 0.0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        assert store.share_runs_with_status("running") == 1.0
+        store.update_run_status("r1", "failed")
+        assert store.share_runs_with_status("running") == 0.5
+        assert store.share_runs_with_status("failed") == 0.5
+        assert store.share_runs_with_status("done") == 0.0
+    finally:
+        store.close()
