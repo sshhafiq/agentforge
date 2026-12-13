@@ -1326,6 +1326,19 @@ class RunStore:
         """
         return bool(self.list_runs_without_pending_or_resolved_approval())
 
+    def average_events_per_run(self) -> float:
+        """Average number of logged events per run.
+
+        A quick density figure for the store: a high average means
+        runs are logging rich traces, while a low one points at runs
+        that finished with barely a record. Returns 0.0 when there
+        are no runs yet.
+        """
+        total = self.count_runs()
+        if not total:
+            return 0.0
+        return self.count_all_events() / total
+
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
             self._conn.execute(
