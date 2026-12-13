@@ -1331,3 +1331,124 @@ def test_share_runs_with_status_tracks_one_status():
         assert store.share_runs_with_status("done") == 0.0
     finally:
         store.close()
+
+
+def test_list_runs_with_pending_or_resolved_approval_collects_gated_runs():
+    store = RunStore()
+    try:
+        assert store.list_runs_with_pending_or_resolved_approval() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        assert store.list_runs_with_pending_or_resolved_approval() == []
+        aid = store.save_approval("r2", "gate", "Ship it?")
+        assert store.list_runs_with_pending_or_resolved_approval() == ["r2"]
+        store.save_approval("r3", "gate", "Ship it?")
+        store.resolve_approval(aid, {"verdict": "approve"})
+        assert store.list_runs_with_pending_or_resolved_approval() == ["r2", "r3"]
+    finally:
+        store.close()
+
+
+def test_count_runs_with_pending_or_resolved_approval_tallies_gated_runs():
+    store = RunStore()
+    try:
+        assert store.count_runs_with_pending_or_resolved_approval() == 0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        assert store.count_runs_with_pending_or_resolved_approval() == 0
+        aid = store.save_approval("r2", "gate", "Ship it?")
+        assert store.count_runs_with_pending_or_resolved_approval() == 1
+        store.save_approval("r3", "gate", "Ship it?")
+        store.resolve_approval(aid, {"verdict": "approve"})
+        assert store.count_runs_with_pending_or_resolved_approval() == 2
+    finally:
+        store.close()
+
+
+def test_share_runs_with_pending_or_resolved_approval_tracks_gated_share():
+    store = RunStore()
+    try:
+        assert store.share_runs_with_pending_or_resolved_approval() == 0.0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        assert store.share_runs_with_pending_or_resolved_approval() == 0.0
+        aid = store.save_approval("r1", "gate", "Ship it?")
+        assert store.share_runs_with_pending_or_resolved_approval() == 0.5
+        store.resolve_approval(aid, {"verdict": "approve"})
+        assert store.share_runs_with_pending_or_resolved_approval() == 0.5
+    finally:
+        store.close()
+
+
+def test_has_run_with_pending_or_resolved_approval_flags_gated_runs():
+    store = RunStore()
+    try:
+        assert store.has_run_with_pending_or_resolved_approval() is False
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        assert store.has_run_with_pending_or_resolved_approval() is False
+        aid = store.save_approval("r2", "gate", "Ship it?")
+        assert store.has_run_with_pending_or_resolved_approval() is True
+        store.resolve_approval(aid, {"verdict": "approve"})
+        assert store.has_run_with_pending_or_resolved_approval() is True
+    finally:
+        store.close()
+
+
+def test_list_runs_without_pending_or_resolved_approval_lists_ungated_runs():
+    store = RunStore()
+    try:
+        assert store.list_runs_without_pending_or_resolved_approval() == []
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        assert store.list_runs_without_pending_or_resolved_approval() == ["r1", "r2", "r3"]
+        aid = store.save_approval("r2", "gate", "Ship it?")
+        assert store.list_runs_without_pending_or_resolved_approval() == ["r1", "r3"]
+        store.resolve_approval(aid, {"verdict": "approve"})
+        assert store.list_runs_without_pending_or_resolved_approval() == ["r1", "r3"]
+    finally:
+        store.close()
+
+
+def test_count_runs_without_pending_or_resolved_approval_tallies_ungated_runs():
+    store = RunStore()
+    try:
+        assert store.count_runs_without_pending_or_resolved_approval() == 0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        assert store.count_runs_without_pending_or_resolved_approval() == 3
+        aid = store.save_approval("r2", "gate", "Ship it?")
+        assert store.count_runs_without_pending_or_resolved_approval() == 2
+        store.resolve_approval(aid, {"verdict": "approve"})
+        assert store.count_runs_without_pending_or_resolved_approval() == 2
+    finally:
+        store.close()
+
+
+def test_share_runs_without_pending_or_resolved_approval_tracks_ungated_share():
+    store = RunStore()
+    try:
+        assert store.share_runs_without_pending_or_resolved_approval() == 0.0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        assert store.share_runs_without_pending_or_resolved_approval() == 1.0
+        store.save_approval("r1", "gate", "Ship it?")
+        assert store.share_runs_without_pending_or_resolved_approval() == 0.5
+    finally:
+        store.close()
+
+
+def test_has_run_without_pending_or_resolved_approval_flags_ungated_runs():
+    store = RunStore()
+    try:
+        assert store.has_run_without_pending_or_resolved_approval() is False
+        store.create_run("r1", "first")
+        assert store.has_run_without_pending_or_resolved_approval() is True
+        store.save_approval("r1", "gate", "Ship it?")
+        assert store.has_run_without_pending_or_resolved_approval() is False
+    finally:
+        store.close()
