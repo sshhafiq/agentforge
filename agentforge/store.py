@@ -885,6 +885,19 @@ class RunStore:
         order = {rid: i for i, rid in enumerate(self.list_run_ids())}
         return sorted((r["id"] for r in rows), key=lambda rid: order.get(rid, 0))
 
+    def list_runs_with_pending_or_resolved_approval(self) -> list[str]:
+        """Run ids, in creation order, with a gate opened at any stage.
+
+        The union of :meth:`list_runs_with_pending_approval` and
+        :meth:`list_runs_with_resolved_approval`: every run a reviewer
+        has touched or still has to rule on, which is the full review
+        workload rather than just the waiting or decided half of it.
+        """
+        gated = set(self.list_runs_with_pending_approval()) | set(
+            self.list_runs_with_resolved_approval()
+        )
+        return [rid for rid in self.list_run_ids() if rid in gated]
+
     def list_runs_without_resolved_approval(self) -> list[str]:
         """Run ids, in creation order, with no approval resolved yet.
 
@@ -1235,6 +1248,83 @@ class RunStore:
         if not total:
             return 0.0
         return len(self.list_runs_without_resolved_approval()) / total
+
+    def count_runs_with_pending_or_resolved_approval(self) -> int:
+        """Number of runs that have at least one gate on record.
+
+        The count form of
+        :meth:`list_runs_with_pending_or_resolved_approval`: handy
+        for a dashboard tally of how many runs have ever entered the
+        review queue, whether or not the gate has been decided yet.
+        """
+        return len(self.list_runs_with_pending_or_resolved_approval())
+
+    def share_runs_with_pending_or_resolved_approval(self) -> float:
+        """Share of all runs that have at least one gate on record.
+
+        The share form of
+        :meth:`list_runs_with_pending_or_resolved_approval`, showing
+        how much of the store has passed through human review at
+        some point. Returns 0.0 when there are no runs yet.
+        """
+        total = self.count_runs()
+        if not total:
+            return 0.0
+        return len(self.list_runs_with_pending_or_resolved_approval()) / total
+
+    def has_run_with_pending_or_resolved_approval(self) -> bool:
+        """Whether any run has at least one gate on record.
+
+        The boolean form of
+        :meth:`list_runs_with_pending_or_resolved_approval`: a cheap
+        way for a dashboard to decide whether the review queue section
+        is worth rendering at all.
+        """
+        return bool(self.list_runs_with_pending_or_resolved_approval())
+
+    def list_runs_without_pending_or_resolved_approval(self) -> list[str]:
+        """Run ids, in creation order, that have never entered review.
+
+        The complement of
+        :meth:`list_runs_with_pending_or_resolved_approval`: these
+        runs have no gate on record at all, pending or decided, so
+        they are the set that has run entirely without human review.
+        """
+        gated = set(self.list_runs_with_pending_or_resolved_approval())
+        return [rid for rid in self.list_run_ids() if rid not in gated]
+
+    def count_runs_without_pending_or_resolved_approval(self) -> int:
+        """Number of runs that have never entered human review.
+
+        The count form of
+        :meth:`list_runs_without_pending_or_resolved_approval`: handy
+        for a dashboard tally of how much work has run entirely
+        without a gate on record.
+        """
+        return len(self.list_runs_without_pending_or_resolved_approval())
+
+    def share_runs_without_pending_or_resolved_approval(self) -> float:
+        """Share of all runs that have never entered human review.
+
+        The share form of
+        :meth:`list_runs_without_pending_or_resolved_approval`,
+        showing how much of the store has run ungated. Returns 0.0
+        when there are no runs yet.
+        """
+        total = self.count_runs()
+        if not total:
+            return 0.0
+        return len(self.list_runs_without_pending_or_resolved_approval()) / total
+
+    def has_run_without_pending_or_resolved_approval(self) -> bool:
+        """Whether any run has never entered human review.
+
+        The boolean form of
+        :meth:`list_runs_without_pending_or_resolved_approval`: a
+        cheap way to decide whether an ungated-work section is worth
+        rendering at all.
+        """
+        return bool(self.list_runs_without_pending_or_resolved_approval())
 
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
