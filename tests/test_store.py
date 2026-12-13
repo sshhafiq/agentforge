@@ -1452,3 +1452,27 @@ def test_has_run_without_pending_or_resolved_approval_flags_ungated_runs():
         assert store.has_run_without_pending_or_resolved_approval() is False
     finally:
         store.close()
+
+
+def test_average_events_per_run_divides_events_across_runs():
+    store = RunStore()
+    try:
+        assert store.average_events_per_run() == 0.0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        assert store.average_events_per_run() == 0.0
+        store.append_event(Event(seq=0, run_id="r1", type="started",
+                                 payload={}, ts=1.0))
+        store.append_event(Event(seq=1, run_id="r1", type="finished",
+                                 payload={}, ts=2.0))
+        store.append_event(Event(seq=0, run_id="r2", type="started",
+                                 payload={}, ts=3.0))
+        store.append_event(Event(seq=1, run_id="r2", type="finished",
+                                 payload={}, ts=4.0))
+        assert store.average_events_per_run() == 2.0
+        store.append_event(Event(seq=2, run_id="r1", type="noted",
+                                 payload={}, ts=5.0))
+        assert store.average_events_per_run() == 2.5
+    finally:
+        store.close()
+
