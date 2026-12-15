@@ -1339,6 +1339,49 @@ class RunStore:
             return 0.0
         return self.count_all_events() / total
 
+    def median_events_per_run(self) -> float:
+        """Median number of logged events per run.
+
+        The typical trace length: where
+        :meth:`average_events_per_run` can be pulled up by one run
+        with a very long trace, the median shows what an ordinary
+        run logs. Returns 0.0 when there are no runs yet.
+        """
+        ids = self.list_run_ids()
+        if not ids:
+            return 0.0
+        counts = sorted(self.count_events(run_id) for run_id in ids)
+        mid = len(counts) // 2
+        if len(counts) % 2:
+            return float(counts[mid])
+        return (counts[mid - 1] + counts[mid]) / 2
+
+    def max_events_per_run(self) -> int:
+        """Largest number of logged events in any single run.
+
+        The longest trace in the store: where the median shows the
+        typical run, this shows the ceiling, which is what storage
+        and replay budgets have to survive. Returns 0 when there
+        are no runs yet.
+        """
+        ids = self.list_run_ids()
+        if not ids:
+            return 0
+        return max(self.count_events(run_id) for run_id in ids)
+
+    def min_events_per_run(self) -> int:
+        """Smallest number of logged events in any single run.
+
+        The shortest trace in the store: where the maximum shows
+        the ceiling, this shows the floor, which is where runs that
+        died before logging anything useful show up. Returns 0
+        when there are no runs yet.
+        """
+        ids = self.list_run_ids()
+        if not ids:
+            return 0
+        return min(self.count_events(run_id) for run_id in ids)
+
     def resolve_approval(self, approval_id: int, decision: Any) -> None:
         with self._lock, self._conn:
             self._conn.execute(
