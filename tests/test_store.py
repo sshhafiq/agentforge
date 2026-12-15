@@ -1476,3 +1476,60 @@ def test_average_events_per_run_divides_events_across_runs():
     finally:
         store.close()
 
+
+
+def test_median_events_per_run_reads_the_typical_run():
+    store = RunStore()
+    try:
+        assert store.median_events_per_run() == 0.0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        store.create_run("r3", "third")
+        assert store.median_events_per_run() == 0.0
+        for i in range(4):
+            store.append_event(Event(seq=i, run_id="r1", type="noted",
+                                     payload={}, ts=float(i)))
+        store.append_event(Event(seq=0, run_id="r2", type="noted",
+                                 payload={}, ts=9.0))
+        store.append_event(Event(seq=0, run_id="r3", type="noted",
+                                 payload={}, ts=10.0))
+        store.append_event(Event(seq=1, run_id="r3", type="noted",
+                                 payload={}, ts=11.0))
+        # event counts are 4, 1, 2; the median is 2
+        assert store.median_events_per_run() == 2.0
+    finally:
+        store.close()
+
+
+def test_max_events_per_run_finds_the_longest_trace():
+    store = RunStore()
+    try:
+        assert store.max_events_per_run() == 0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        assert store.max_events_per_run() == 0
+        for i in range(3):
+            store.append_event(Event(seq=i, run_id="r1", type="noted",
+                                     payload={}, ts=float(i)))
+        store.append_event(Event(seq=0, run_id="r2", type="noted",
+                                 payload={}, ts=9.0))
+        assert store.max_events_per_run() == 3
+    finally:
+        store.close()
+
+def test_min_events_per_run_finds_the_shortest_trace():
+    store = RunStore()
+    try:
+        assert store.min_events_per_run() == 0
+        store.create_run("r1", "first")
+        store.create_run("r2", "second")
+        assert store.min_events_per_run() == 0
+        for i in range(3):
+            store.append_event(Event(seq=i, run_id="r1", type="noted",
+                                     payload={}, ts=float(i)))
+        store.append_event(Event(seq=0, run_id="r2", type="noted",
+                                 payload={}, ts=9.0))
+        # event counts are 3 and 1; the floor is 1
+        assert store.min_events_per_run() == 1
+    finally:
+        store.close()
