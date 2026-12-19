@@ -12,6 +12,8 @@ import asyncio
 import uuid
 
 import pytest
+
+pytest.importorskip("temporalio", reason="optional temporal extra not installed")
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
